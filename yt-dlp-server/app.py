@@ -25,7 +25,7 @@ from retry_queue import failed_candidates, build_retry
 from download_resilience import (
     recovery_policy, retry_delay, player_client_for_attempt,
     track_pacing_args, should_restart, needs_vpn_rotation,
-    youtube_failure_kind, HTTP_403, BOT_CHALLENGE,
+    youtube_failure_kind, HTTP_403, BOT_CHALLENGE, JS_SOLVER, SolverFailureDetector,
 )
 from album_submission import clean_match_audit, submission_key
 from job_diagnostics import explain_job
@@ -419,7 +419,7 @@ def normalize_persisted_job(raw):
         "http_403": bool(raw.get("http_403", False)),
         "automatic_403_restarts": int(raw.get("automatic_403_restarts") or 0),
         "recovered_http_403": bool(raw.get("recovered_http_403", False)),
-        "failure_kind": raw.get("failure_kind") if raw.get("failure_kind") in {HTTP_403, BOT_CHALLENGE} else None,
+        "failure_kind": raw.get("failure_kind") if raw.get("failure_kind") in {HTTP_403, BOT_CHALLENGE, JS_SOLVER, "stalled"} else None,
         "automatic_bot_restarts": int(raw.get("automatic_bot_restarts") or 0),
         "automatic_vpn_rotations": int(raw.get("automatic_vpn_rotations") or 0),
         "recovered_bot_challenge": bool(raw.get("recovered_bot_challenge", False)),
@@ -1489,11 +1489,26 @@ def run_job(job_id):
             try:
                 assert process.stdout is not None
                 guard = InactivityGuard(process, seconds=inactivity_limit())
+                solver = SolverFailureDetector()
+                solver_aborted = False
                 with guard:
                     for line in process.stdout:
                         guard.beat()
                         append_log(job_id, line)
+                        if youtube and solver.observe(_ansi_re.sub("", line)):
+                            with jobs_lock:
+                                current = jobs[job_id]
+                                current["failure_kind"] = JS_SOLVER
+                                current["message"] = "YouTube JavaScript solver failed; stopping this download."
+                                current["log"].append("ERROR: YouTube JavaScript solver crashed and no audio format was available.")
+                                current["log"] = current["log"][-40:]
+                                persist_jobs_locked()
+                            solver_aborted = True
+                            stop_process(process)
+                            break
                     returncode = process.wait()
+                    if solver_aborted and returncode == 0:
+                        returncode = 1
             finally:
                 stop_process(process)
             if guard.timed_out:
@@ -1657,6 +1672,7 @@ def run_job(job_id):
             ignored_youtube_only = (
                 not is_spotify
                 and returncode != 0
+                and job.get("failure_kind") != JS_SOLVER
                 and close_job_if_only_ignored_locked(job)
             )
             failed = (returncode != 0 or bool(spotdl_errors)) and not ignored_youtube_only
@@ -1718,6 +1734,9 @@ def run_job(job_id):
                             f"YouTube bot verification after {retries} automatic restart(s) "
                             "using temporary VPN connections. YouTube still requires verification."
                         )
+                elif job.get("failure_kind") == JS_SOLVER:
+                    job.update(diagnose_incomplete_album(job, len(staged_media)))
+                    job["message"] = job["failure_reason"]
                 elif job.get("failure_kind") == "stalled":
                     job["message"] = (
                         "Download stopped after prolonged inactivity. "

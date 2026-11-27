@@ -9,6 +9,7 @@ import os
 
 HTTP_403 = "http_403"
 BOT_CHALLENGE = "bot_challenge"
+JS_SOLVER = "js_solver"
 RECOVERABLE = frozenset({HTTP_403, BOT_CHALLENGE})
 
 
@@ -20,6 +21,24 @@ def youtube_failure_kind(line):
     if "http error 403" in value or "http 403" in value:
         return HTTP_403
     return None
+
+
+class SolverFailureDetector:
+    """Require both a solver execution error and a missing format on one item."""
+
+    def __init__(self):
+        self.crashed = False
+
+    def observe(self, line):
+        value = str(line).casefold().strip()
+        if (value.startswith("[download] downloading item ") or
+                value.startswith("[youtube] extracting url:")):
+            self.crashed = False
+        if ("[jsc]" in value and "error solving" in value and
+                "addonDisposecallback".casefold() in value):
+            self.crashed = True
+        return (self.crashed and value.startswith("error:") and
+                "requested format is not available" in value)
 
 
 def _number(value, default, low, high):

@@ -18,5 +18,5 @@ def test_bgutil_python_plugin_and_server_script_versions_match():
 def test_spotdl_uses_a_stable_release_and_yt_dlp_follows_pypi():
     requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert re.search(r"^spotdl==\d+\.\d+\.\d+$", requirements, re.M)
-    assert re.search(r"^yt-dlp\[default,curl-cffi\]$", requirements, re.M)
+    assert re.search(r"^yt-dlp\[default,curl-cffi\]>=2026\.11\.23$", requirements, re.M)
     assert "FROM python:3.13-slim" in (ROOT / "Dockerfile").read_text(encoding="utf-8")

@@ -96,3 +96,11 @@ def test_no_archive_mutation_in_diagnostics():
     source = (Path(__file__).resolve().parents[1] / "album_failure.py").read_text()
     assert "subprocess" not in source
     assert "unlink(" not in source
+
+
+def test_js_solver_failure_takes_priority_over_generic_missing_format():
+    result = diagnose_incomplete_album(album(failure_kind="js_solver",
+        last_download_error="ERROR: Requested format is not available"), 0)
+    assert result["failure_code"] == "youtube_js_solver"
+    assert "solver crashed" in result["failure_reason"]
+    assert "Rebuild" in result["failure_action"]

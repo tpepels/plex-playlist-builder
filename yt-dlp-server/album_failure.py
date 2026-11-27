@@ -32,7 +32,11 @@ def diagnose_incomplete_album(job, staged_count):
         f"{seen} playlist item(s) reached; {archive} archive skip(s); "
         f"{staged_count}/{expected} staged audio file(s)"
     )
-    if failure == "bot_challenge":
+    if failure == "js_solver":
+        code = "youtube_js_solver"
+        reason = "The YouTube JavaScript solver crashed and no usable audio format was available."
+        action = "Rebuild the downloader with the current yt-dlp release. If it persists, check the upstream solver issue before retrying."
+    elif failure == "bot_challenge":
         code = "youtube_bot_challenge"
         reason = "YouTube requested bot verification during download."
         action = "Verify your uploaded cookies and inspect the VPN recovery log before retrying."

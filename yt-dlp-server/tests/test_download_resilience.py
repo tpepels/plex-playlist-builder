@@ -494,3 +494,50 @@ def test_log_exception_kills_downloader_process_before_releasing_gateway(
     assert isolated_job["status"] == "failed"
     assert events.index("terminate") < events.index("direct", 1)
     assert events.count("direct") == 2
+
+
+def test_solver_failure_requires_matching_item_and_missing_format():
+    from download_resilience import SolverFailureDetector
+
+    detector = SolverFailureDetector()
+    warning = 'WARNING: [youtube] [jsc] Error solving 2 challenge requests: TypeError: a.addOnDisposeCallback is not a function'
+    error = 'ERROR: [youtube] abc: Requested format is not available.'
+    assert not detector.observe(error)
+    assert not detector.observe(warning)
+    assert detector.observe(error)
+    assert not detector.observe('[download] Downloading item 2 of 12')
+    assert not detector.observe(error)
+    assert not detector.observe(warning)
+    assert not detector.observe('[youtube] Extracting URL: https://example.com')
+    assert not detector.observe(error)
+
+
+def test_solver_crash_stops_playlist_without_network_retry(isolated_job, monkeypatch):
+    seen = []
+
+    class BrokenSolver:
+        def lines(self):
+            yield '[download] Downloading item 1 of 2\n'
+            yield 'WARNING: [youtube] [jsc] Error solving 2 challenge requests: TypeError: a.addOnDisposeCallback is not a function\n'
+            yield 'ERROR: [youtube] abc: Requested format is not available.\n'
+            seen.append('unexpected next track')
+            yield '[download] Downloading item 2 of 2\n'
+
+        def wait(self):
+            return 1
+
+        @property
+        def stdout(self):
+            return self.lines()
+
+    calls = []
+    monkeypatch.setattr(server, 'direct_if_enabled', lambda: None)
+    monkeypatch.setattr(server.subprocess, 'Popen', lambda *a, **k: calls.append(1) or BrokenSolver())
+    monkeypatch.setattr(server.time, 'sleep', lambda seconds: pytest.fail('Unexpected retry'))
+    server.run_job(isolated_job['id'])
+    assert calls == [1]
+    assert not seen
+    assert isolated_job['status'] == 'failed'
+    assert isolated_job['failure_kind'] == 'js_solver'
+    assert isolated_job['failure_code'] == 'youtube_js_solver'
+    assert server.normalize_persisted_job(isolated_job)['failure_kind'] == 'js_solver'
