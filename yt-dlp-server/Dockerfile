@@ -45,7 +45,11 @@ RUN rm -rf "$HOME" "$XDG_CACHE_HOME" "$DENO_DIR" \
     && mkdir -p "$HOME" "$XDG_CACHE_HOME" "$DENO_DIR" \
     && chmod 1777 "$HOME" "$XDG_CACHE_HOME" "$DENO_DIR"
 
-COPY app.py staging.py album_completeness.py album_submission.py job_diagnostics.py disk_inventory.py job_history.py download_resilience.py retry_queue.py surfshark_vpn.py vpn_ui.py vpn_gateway.py youtube_cookies.py library_repair.py extension_package.py album_failure.py container_runtime.py state_store.py process_lifecycle.py ./
+COPY tool_updates.py app.py staging.py album_completeness.py album_submission.py job_diagnostics.py disk_inventory.py job_history.py download_resilience.py retry_queue.py surfshark_vpn.py vpn_ui.py vpn_gateway.py youtube_cookies.py library_repair.py extension_package.py album_failure.py container_runtime.py state_store.py process_lifecycle.py ./
+RUN mkdir -p /opt/downloader-tools/bin \
+    && printf '#!/usr/local/bin/python\nimport sys\nsys.path.insert(0, "/app")\nfrom tool_updates import launch\nfrom pathlib import Path\nlaunch(Path(sys.argv[0]).name, sys.argv[1:])\n' > /opt/downloader-tools/bin/yt-dlp \
+    && chmod 755 /opt/downloader-tools/bin/yt-dlp \
+    && ln -s yt-dlp /opt/downloader-tools/bin/spotdl
 COPY chrome-extension ./chrome-extension
 COPY templates ./templates
 COPY static ./static

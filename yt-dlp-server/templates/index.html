@@ -365,7 +365,8 @@
       <h2>Downloads</h2>
       <details class="compact-help version-details">
         <summary>Downloader versions</summary>
-        <div class="versions">Server build {{ versions.server }} · spotDL {{ versions.spotdl }} · yt-dlp {{ versions.yt_dlp }} · {{ versions.deno.splitlines()[0] }} · PO bgutil {{ versions.bgutil }}</div>
+        <div class="versions">Server build {{ versions.server }} · spotDL {{ versions.spotdl }} · yt-dlp <span id="active-ytdlp-version">{{ versions.yt_dlp }}</span> · {{ versions.deno.splitlines()[0] }} · PO bgutil {{ versions.bgutil }}</div>
+        <div id="tool-update-status" class="versions" role="status">Checking automatic updates…</div>
       </details>
     </div>
     <div id="job-overview" class="job-overview" role="status" aria-live="polite"></div>
@@ -1161,6 +1162,26 @@
 
   const JOB_REFRESH_MS = 5000;
   setInterval(refreshJobs, JOB_REFRESH_MS);
+
+  async function refreshToolUpdates() {
+    try {
+      const response = await downloaderFetch("/health", {cache:"no-store"});
+      const health = await response.json();
+      const info = health.tool_updates;
+      if (!info) return;
+      const version = document.getElementById("active-ytdlp-version");
+      const status = document.getElementById("tool-update-status");
+      if (version) version.textContent = health.versions.yt_dlp;
+      if (status) status.textContent = "Automatic updates: " + info.status +
+        " (" + info.channel + ") · Last check: " +
+        (info.last_check ? new Date(info.last_check * 1000).toLocaleString() : "not yet") +
+        (info.detail ? " · " + info.detail : "") +
+        (info.previous_version && info.previous_version !== "unavailable" ?
+          " · Fallback: " + info.previous_version : "");
+    } catch (_) { /* Preserve download controls on a failed health poll. */ }
+  }
+  refreshToolUpdates();
+  setInterval(refreshToolUpdates, 30000);
 
   // Load all retained attempts immediately. Filters are client-side, so all
   // titles remain available for Ctrl+F without a search or disclosure click.

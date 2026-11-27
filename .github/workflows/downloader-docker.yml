@@ -64,6 +64,8 @@ jobs:
         run: |
           docker run --rm yt-dlp-server:test python -m py_compile /app/app.py /app/staging.py /app/library_repair.py /app/extension_package.py /app/container_runtime.py /app/vpn_gateway.py /app/state_store.py /app/process_lifecycle.py
           docker run --rm yt-dlp-server:test yt-dlp --version
+          docker run --rm --user 1000:1000 yt-dlp-server:test /opt/downloader-tools/bin/yt-dlp --version
+          docker run --rm --user 1000:1000 yt-dlp-server:test /opt/downloader-tools/bin/spotdl --version
           docker run --rm yt-dlp-server:test deno --version
           docker run --rm yt-dlp-server:test ffmpeg -version
           docker run --rm -i yt-dlp-server:test sh -c 'spotdl --version | grep -qx 4.6.0'

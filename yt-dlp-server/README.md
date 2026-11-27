@@ -78,6 +78,10 @@ For development outside the parent stack, the nested
 `yt-dlp-server/compose.yaml` still defines just the downloader service.
 The monorepo root `compose.yaml` defines both applications together.
 
+## Automatic yt-dlp updates
+
+The unprivileged download worker checks PyPI at startup and every six hours, between jobs. The default stable channel can be changed by setting `YTDLP_UPDATE_CHANNEL=nightly` in the downloader container environment. Set `YTDLP_AUTO_UPDATE=0` to use only the image tools. The same immutable runtime serves yt-dlp, spotDL and metadata/cookie probes. The updater installs yt-dlp with its official default/EJS dependencies and the image-pinned spotDL and PO provider into a fresh environment under `/data/state/yt-dlp-runtime`. It validates dependencies and both executables before switching atomically. Active commands retain a runtime lease. Failed installs leave the existing version intact; a failed validation or a confirmed solver crash during probation restores the previous runtime (or image). The rejected version is skipped until a newer release. Updates require no Docker restart after this feature is deployed. The Downloads → Downloader versions disclosure shows the current version, channel, last check, outcome and fallback. Updates can temporarily delay starting the next job; no running job is interrupted. A real upstream extractor failure can still require a newer release.
+
 ## Surfshark VPN: upload and test entirely in the web interface
 
 After the normal downloader update above:

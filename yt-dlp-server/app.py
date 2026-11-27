@@ -34,6 +34,7 @@ from vpn_ui import register as register_vpn_manager
 from extension_package import package_extension
 from state_store import StateCorruption, load_json, write_json, validate_jobs_payload
 from process_lifecycle import InactivityGuard, inactivity_limit, stop_process
+from tool_updates import RuntimeUpdater
 from youtube_cookies import cookie_path, register as register_youtube_cookies
 
 MAINTENANCE_ONLY = (
@@ -77,6 +78,10 @@ EXTENSION_ROOT = Path(app.root_path) / "chrome-extension"
 
 for directory in (IMPORT_ROOT, STATE_DIR, TEMP_DIR):
     directory.mkdir(parents=True, exist_ok=True)
+
+TOOL_UPDATER = RuntimeUpdater(STATE_DIR / "yt-dlp-runtime",
+    enabled=os.getenv("YTDLP_RUNTIME_MANAGED") == "1" and os.getenv("YTDLP_AUTO_UPDATE", "1") != "0",
+    channel=os.getenv("YTDLP_UPDATE_CHANNEL", "stable"))
 
 OUTPUT_TEMPLATE = library_staging.staged_ytdlp_output_template()
 
@@ -187,7 +192,7 @@ def current_software_version():
     """Fingerprint deployed downloader code and toolchain, not historical retries."""
     digest = hashlib.sha256()
     for name in ("app.py", "staging.py", "state_store.py", "process_lifecycle.py", "album_completeness.py",
-                 "retry_queue.py", "download_resilience.py", "youtube_cookies.py",
+                 "retry_queue.py", "download_resilience.py", "youtube_cookies.py", "tool_updates.py",
                  "library_repair.py", "extension_package.py",
                  "album_failure.py",
                  "album_submission.py", "job_diagnostics.py",
@@ -200,12 +205,26 @@ def current_software_version():
         digest.update(name.encode())
         digest.update(path.read_bytes())
     for name, version in sorted(VERSIONS.items()):
-        digest.update(f"{name}={version}".encode())
+        if name != "server":
+            digest.update(f"{name}={version}".encode())
     return digest.hexdigest()[:12]
 
 
 SOFTWARE_VERSION = current_software_version()
 VERSIONS["server"] = SOFTWARE_VERSION
+
+
+def sync_tool_version():
+    global SOFTWARE_VERSION
+    if not TOOL_UPDATER.enabled:
+        return
+    version = TOOL_UPDATER.status()["version"]
+    if version != VERSIONS["yt_dlp"]:
+        VERSIONS["yt_dlp"] = version
+        SOFTWARE_VERSION = current_software_version()
+        VERSIONS["server"] = SOFTWARE_VERSION
+        with probe_cache_lock:
+            probe_cache.clear()
 
 
 def persist_jobs_locked():
@@ -1436,6 +1455,11 @@ def finalize_staged_job(job_id):
 def run_job(job_id):
     with jobs_lock:
         job = jobs[job_id]
+        if TOOL_UPDATER.enabled and job.get("software_version") != SOFTWARE_VERSION:
+            previous = jobs.get(job.get("retry_of")) or archived_jobs.get(job.get("retry_of")) or {}
+            job["software_version"] = SOFTWARE_VERSION
+            job["version_attempt"] = (int(previous.get("version_attempt") or 1) + 1
+                if previous.get("software_version") == SOFTWARE_VERSION else 1)
         job["status"] = "running"
         job["started_at"] = time.time()
         job["last_activity_at"] = job["started_at"]
@@ -1859,9 +1883,21 @@ def worker():
         if STATE_FAULT:
             time.sleep(1)
             continue
-        job_id = download_queue.get()
+        TOOL_UPDATER.check_if_due()
+        sync_tool_version()
+        try:
+            job_id = download_queue.get(timeout=30)
+        except queue.Empty:
+            continue
         try:
             run_job(job_id)
+            with jobs_lock:
+                completed = jobs.get(job_id, {})
+                success = (completed.get("returncode") == 0 and
+                           bool(completed.get("files")) and completed.get("status") != "failed")
+                solver_failed = completed.get("failure_kind") == JS_SOLVER
+            TOOL_UPDATER.note_job(success=success, solver_failed=solver_failed)
+            sync_tool_version()
         except Exception as exc:
             print(f"ERROR: download worker recovered from {type(exc).__name__} "
                   f"while processing job {job_id}", flush=True)
@@ -3138,6 +3174,7 @@ def health():
             "queue": download_queue.qsize(),
             "import_root": str(IMPORT_ROOT),
             "versions": VERSIONS,
+            "tool_updates": TOOL_UPDATER.status(),
             "jobs_state": {
                 "path": str(JOBS_STATE_FILE),
                 "persisted": JOBS_STATE_FILE.is_file(),

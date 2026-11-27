@@ -148,7 +148,7 @@ def supervise():
             "gunicorn", "--workers", "1", "--threads", "4",
             "--bind", f"0.0.0.0:{BIND_PORT}",
             "--access-logfile", "-", "--error-logfile", "-", "app:app",
-        ], start_new_session=True)
+        ], start_new_session=True, env={**os.environ, "YTDLP_RUNTIME_MANAGED": "1"})
         children.append(downloader)
         next_health = time.monotonic() + HEALTH_STARTUP_GRACE
         health_failures = 0
