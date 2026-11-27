@@ -184,7 +184,8 @@ class RuntimeUpdater:
         active = data.get("active")
         previous = data.get("previous")
         result.update(version=(active["version"] if active and
-                      active["abi"] == self.abi else self.base_version),
+                      executable(self.root, active, "yt-dlp", self.abi) != BASE / "yt-dlp"
+                      else self.base_version),
                       previous_version=(previous["version"] if previous and
                       previous["abi"] == self.abi else self.base_version),
                       activated_at=data.get("activated_at"))
@@ -298,7 +299,7 @@ class RuntimeUpdater:
             if Version(target) <= current and not (self.channel == "stable" and current.is_prerelease):
                 self.set_info(status="up_to_date", detail="No newer compatible release.")
                 return
-            if data.get("rejected") == target:
+            if data.get("rejected") == target and (not active or active["abi"] == self.abi):
                 self.set_info(status="rolled_back", detail="Rejected release skipped until a newer version is available.")
                 return
             record = {"directory": "release-" + uuid.uuid4().hex,

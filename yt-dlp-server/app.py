@@ -1886,7 +1886,8 @@ def worker():
         TOOL_UPDATER.check_if_due()
         sync_tool_version()
         try:
-            job_id = download_queue.get(timeout=30)
+            job_id = (download_queue.get(timeout=30) if TOOL_UPDATER.enabled
+                      else download_queue.get())
         except queue.Empty:
             continue
         try:

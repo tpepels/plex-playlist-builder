@@ -76,6 +76,29 @@ jobs:
           docker run --rm -i --user 1000:1000 yt-dlp-server:test sh -c 'test -w "$HOME" && spotdl --version | grep -qx 4.6.0'
           docker run --rm -i yt-dlp-server:test python -c "import importlib.metadata; assert importlib.metadata.version('bgutil-ytdlp-pot-provider') == '2.0.2'"
           docker run --rm -i --user 1000:1000 yt-dlp-server:test sh -c 'test -f /opt/bgutil-ytdlp-pot-provider/server/src/generate_once.ts && deno run --allow-env --allow-net --allow-ffi=/opt/bgutil-ytdlp-pot-provider/server/node_modules --allow-write=/tmp/yt-dlp-cache/bgutil-ytdlp-pot-provider --allow-read=/tmp/yt-dlp-cache/bgutil-ytdlp-pot-provider,/opt/bgutil-ytdlp-pot-provider/server/node_modules /opt/bgutil-ytdlp-pot-provider/server/src/generate_once.ts --version | grep -qx 2.0.2'
+      - name: Verify real isolated runtime installation, activation and fallback
+        run: |
+          docker run --rm -i --user 1000:1000 yt-dlp-server:test python - <<'PY'
+          import subprocess
+          import tempfile
+          import tool_updates as updates
+          with tempfile.TemporaryDirectory() as root:
+              updater = updates.RuntimeUpdater(root, enabled=True)
+              assert updater.enabled
+              version = updater.base_version
+              # Exercise activation against the actual PyPI package without
+              # depending on a new upstream release arriving during CI.
+              updater.base_version = "2020.1.1"
+              updates.latest_version = lambda channel: version
+              updater.check_if_due()
+              assert updater.status()["status"] == "updated", updater.status()
+              assert updates.manifest(updater.root)["active"]["version"] == version
+              assert subprocess.check_output(["yt-dlp", "--version"], text=True).strip()
+              assert subprocess.check_output(["spotdl", "--version"], text=True).strip() == updater.spotdl
+              updater.note_job(success=False, solver_failed=True)
+              assert updater.status()["status"] == "rolled_back"
+              assert not updates.manifest(updater.root)["active"]
+          PY
       - name: Validate Chrome extension
         run: |
           python -m json.tool chrome-extension/manifest.json >/dev/null
