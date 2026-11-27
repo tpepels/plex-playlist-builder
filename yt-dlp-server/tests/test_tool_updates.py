@@ -109,3 +109,17 @@ def test_manifest_rejects_path_traversal(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps({"active":{
         "directory":"../outside", "version":"1", "abi":"test"}}))
     assert updates.manifest(tmp_path) == {}
+
+
+def test_rollback_waits_for_probe_then_retries_at_next_safe_boundary(updater):
+    updater.check_if_due()
+    with (updater.root / "runtime.lock").open("a+b") as lock:
+        updates.fcntl.flock(lock, updates.fcntl.LOCK_SH)
+        updater.note_job(success=False, solver_failed=True)
+        assert updater.pending_rollback
+        assert updater.status()["version"] == "2026.11.24"
+        updater.note_job(success=True, solver_failed=False)
+        assert updates.manifest(updater.root)["probation"]
+    updater.check_if_due()
+    assert not updater.pending_rollback
+    assert updater.status()["version"] == "2026.11.23"

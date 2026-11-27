@@ -151,6 +151,7 @@ class RuntimeUpdater:
         self.channel = channel if channel in ("stable", "nightly") else "stable"
         self.clock = clock
         self.next_check = 0
+        self.pending_rollback = None
         self.state_lock = threading.Lock()
         self.info = {"enabled": self.enabled, "channel": self.channel,
                      "status": "waiting" if self.enabled else "disabled",
@@ -163,7 +164,7 @@ class RuntimeUpdater:
                 self.base_version = importlib.metadata.version("yt-dlp")
                 self.spotdl = importlib.metadata.version("spotdl")
                 self.bgutil = importlib.metadata.version("bgutil-ytdlp-pot-provider")
-                self.abi = f"{sys.version_info.major}.{sys.version_info.minor}:{self.spotdl}:{self.bgutil}"
+                self.abi = f"{sys.version_info.major}.{sys.version_info.minor}:{self.spotdl}:{self.bgutil}:{self.base_version}"
                 os.environ["YTDLP_RUNTIME_ROOT"] = str(self.root)
                 os.environ["YTDLP_RUNTIME_ABI"] = self.abi
                 os.environ["PATH"] = str(LAUNCHERS) + os.pathsep + os.environ["PATH"]
@@ -225,20 +226,27 @@ class RuntimeUpdater:
     def rollback(self, reason):
         if not self.enabled:
             return False
+        self.pending_rollback = reason
         try:
-            with exclusive(self.root):
-                data = manifest(self.root)
-                current = data.get("active")
-                if not current or current["abi"] != self.abi:
-                    return False
-                previous = data.get("previous")
-                if previous and (previous["abi"] != self.abi or
-                                 not (self.root / previous["directory"] / "bin/yt-dlp").is_file()):
+            data = manifest(self.root)
+            current = data.get("active")
+            if not current or current["abi"] != self.abi:
+                self.pending_rollback = None
+                return False
+            previous = data.get("previous")
+            if previous and previous["abi"] == self.abi:
+                try:
+                    self.validate(previous)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                     previous = None
+            else:
+                previous = None
+            with exclusive(self.root):
                 data.update(active=previous, previous=None,
                             rejected=current["version"], probation=False)
                 atomic_manifest(self.root, data)
                 self.prune(data)
+            self.pending_rollback = None
             self.set_info(status="rolled_back", detail=reason)
             return True
         except (OSError, ValueError):
@@ -247,7 +255,8 @@ class RuntimeUpdater:
 
     def note_job(self, *, success, solver_failed):
         """A new runtime remains on probation until a real successful job."""
-        if not self.enabled or not manifest(self.root).get("probation"):
+        if (not self.enabled or self.pending_rollback or
+                not manifest(self.root).get("probation")):
             return
         if solver_failed:
             self.rollback("New extractor failed its JavaScript solver; previous runtime restored.")
@@ -261,7 +270,12 @@ class RuntimeUpdater:
                 pass
 
     def check_if_due(self):
-        if not self.enabled or self.clock() < self.next_check:
+        if not self.enabled:
+            return
+        if self.pending_rollback:
+            self.rollback(self.pending_rollback)
+            return
+        if self.clock() < self.next_check:
             return
         self.next_check = self.clock() + SIX_HOURS
         self.set_info(status="checking", detail="", last_check=time.time())

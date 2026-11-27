@@ -21,6 +21,10 @@ jobs:
         working-directory: yt-dlp-server
     steps:
       - uses: actions/checkout@v4
+      - name: Run offline updater and failure regression tests
+        run: |
+          python -m pip install pytest packaging
+          python -m pytest -q tests/test_tool_updates.py tests/test_dependency_version_pins.py tests/test_album_failure.py
       - name: Validate single-service Compose
         run: |
           docker compose config --quiet
