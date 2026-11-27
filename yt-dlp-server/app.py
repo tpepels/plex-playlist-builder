@@ -79,7 +79,7 @@ EXTENSION_ROOT = Path(app.root_path) / "chrome-extension"
 for directory in (IMPORT_ROOT, STATE_DIR, TEMP_DIR):
     directory.mkdir(parents=True, exist_ok=True)
 
-TOOL_UPDATER = RuntimeUpdater(STATE_DIR / "yt-dlp-runtime",
+TOOL_UPDATER = RuntimeUpdater(TEMP_DIR / "yt-dlp-runtime",
     enabled=os.getenv("YTDLP_RUNTIME_MANAGED") == "1" and os.getenv("YTDLP_AUTO_UPDATE", "1") != "0",
     channel=os.getenv("YTDLP_UPDATE_CHANNEL", "stable"))
 
@@ -1891,11 +1891,14 @@ def worker():
         except queue.Empty:
             continue
         try:
+            with jobs_lock:
+                initial_files = set(jobs.get(job_id, {}).get("files") or [])
             run_job(job_id)
             with jobs_lock:
                 completed = jobs.get(job_id, {})
                 success = (completed.get("returncode") == 0 and
-                           bool(completed.get("files")) and completed.get("status") != "failed")
+                           bool(set(completed.get("files") or []) - initial_files) and
+                           completed.get("status") != "failed")
                 solver_failed = completed.get("failure_kind") == JS_SOLVER
             TOOL_UPDATER.note_job(success=success, solver_failed=solver_failed)
             sync_tool_version()

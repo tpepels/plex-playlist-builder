@@ -94,7 +94,7 @@ jobs:
               assert updater.status()["status"] == "updated", updater.status()
               assert updates.manifest(updater.root)["active"]["version"] == version
               assert subprocess.check_output(["yt-dlp", "--version"], text=True).strip()
-              assert subprocess.check_output(["spotdl", "--version"], text=True).strip() == updater.spotdl
+              assert subprocess.check_output(["spotdl", "--version"], text=True).strip().splitlines()[-1] == updater.spotdl
               updater.note_job(success=False, solver_failed=True)
               assert updater.status()["status"] == "rolled_back"
               assert not updates.manifest(updater.root)["active"]
