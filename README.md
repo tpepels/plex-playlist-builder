@@ -1279,10 +1279,13 @@ bash deploy/apply_media_stack.sh
 It refuses active downloads, fast-forwards `main`, and **re-executes the
 newly pulled deployment script** if Git changed it (preventing stale Bash
 logic from executing the newer backup code). It verifies frontend
-contracts and creates a **checksum-verified private state backup** before
-modifying Compose, builds both services, waits for downloader health and
-smoke-tests the Home, playlist, genre-generation, Downloads and diagnostics
-pages and the status APIs. By default the verified backups are retained
+contracts before modifying Compose, builds both services, waits for downloader
+health and smoke-tests the Home, playlist, genre-generation, Downloads and
+diagnostics pages and the status APIs. Existing persistent volumes are preserved.
+A full persistent-state archive is optional: use
+`bash deploy/apply_media_stack.sh --backup-state` to create a checksum-verified
+private backup before deployment. Compose migration still retains its small
+configuration backup. When requested, verified state backups are retained
 under `~/media-stack/private-state-backups/` (up to seven versions). This
 uses the existing playlist-manager Docker image as an **isolated backup
 reader**. The container has no network, both state volumes are mounted
@@ -1292,8 +1295,10 @@ example, `album-verification.json`) without `chmod` or `chown` on the
 live volume. A host-side invocation of `backup_music_workspace.py` also
 falls back to the isolated reader after a `PermissionError`; the reader
 passes explicit owner IDs to prevent recursive fallback. The backup archives are mode `0600` and owned by the deploy
-user; the directory is mode `0700`. Missing Docker images, inaccessible
-state or an incomplete archive stop deployment before any rebuild.
+user; the directory is mode `0700`. When `--backup-state` is explicitly
+requested, missing Docker images, inaccessible state or an incomplete archive
+stop deployment before any rebuild. Normal deployment does not require the
+old image for a backup.
 Archives include sensitive downloader state and must stay on private,
 encrypted storage.
 

@@ -71,7 +71,9 @@ Playlist Manager is the browser entry point at `http://media-server:5051/downloa
 The installer checks active jobs, validates the parent Compose configuration,
 updates the downloader build context and any recognized legacy WireGuard
 override symlink, backs up the parent YAML, builds both images and recreates
-only the two affected services. It does not remove the old standalone checkout
+only the two affected services. The full state archive is opt-in using
+`bash deploy/apply_media_stack.sh --backup-state`; normal deployment preserves
+all existing volumes without creating a state archive. It does not remove the old standalone checkout
 until the owner explicitly does so after successful live verification.
 
 For development outside the parent stack, the nested

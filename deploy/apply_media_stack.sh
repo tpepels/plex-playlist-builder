@@ -11,6 +11,19 @@ ENGINE="$MANAGER/yt-dlp-server"
 error() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
 
+# State archives are opt-in. Compose migration retains its own small backup.
+BACKUP_STATE=0
+for arg in "$@"; do
+    case "$arg" in
+        --backup-state) BACKUP_STATE=1 ;;
+        --help|-h)
+            printf 'Usage: bash deploy/apply_media_stack.sh [--backup-state]\n'
+            printf 'Persistent state backup is optional; existing volumes are preserved.\n'
+            exit 0 ;;
+        *) error "Unknown argument: $arg" ;;
+    esac
+done
+
 [ -d "$MANAGER/.git" ] || error "Missing Playlist Manager checkout: $MANAGER"
 [ -f "$ENGINE/Dockerfile" ] || error "Missing imported yt-dlp subtree: $ENGINE"
 command -v python3 >/dev/null 2>&1 || error "Python 3 is required"
@@ -99,16 +112,20 @@ if [ "$?" -ne 0 ]; then
     error "Playlist JavaScript would fail initialization; no container changes made"
 fi
 
-step "Verified private backup of both persistent state volumes"
-# /srv/... files are created by containers and may be root-owned mode 0600.
-# A host-user Python backup cannot read them. Run only the backup reader in
-# the already-installed Python image, with root inside an isolated container,
-# read-only source mounts, no network, and a private writable output mount.
-# Keep live file ownership and modes unchanged.
-python3 "$MANAGER/deploy/privileged_state_backup.py" \
-    --stack "$STACK" \
-    --manager "$MANAGER" ||
-    error "Persistent state backup failed; refusing to rebuild containers"
+if [ "$BACKUP_STATE" = "1" ]; then
+    step "Verified private backup of both persistent state volumes"
+    # /srv/... files are created by containers and may be root-owned mode 0600.
+    # A host-user Python backup cannot read them. Run only the backup reader in
+    # the already-installed Python image, with root inside an isolated container,
+    # read-only source mounts, no network, and a private writable output mount.
+    # Keep live file ownership and modes unchanged.
+    python3 "$MANAGER/deploy/privileged_state_backup.py" \
+        --stack "$STACK" \
+        --manager "$MANAGER" ||
+        error "Persistent state backup failed; refusing to rebuild containers"
+else
+    step "Skipping optional persistent state backup (use --backup-state to enable)"
+fi
 
 step "Validate proposed Compose build paths and VPN override"
 python3 "$MANAGER/deploy/merge_media_stack.py" --stack "$STACK" ||

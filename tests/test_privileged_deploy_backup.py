@@ -252,3 +252,32 @@ def test_deployment_reexecs_the_new_shell_script_after_git_pull():
     # Any backup, Compose mutation or container recreation comes later.
     assert update_block.index('exec bash') < script.index(
         'step "Verified private backup of both persistent state volumes"')
+
+
+@pytest.mark.parametrize("option,helper_code,expected_code,expected_calls", [
+    ("", 1, 0, ""),
+    ("--backup-state", 0, 0, "backup called"),
+    ("--backup-state", 1, 1, "backup called"),
+])
+def test_deployment_optional_backup_behavior(option, helper_code, expected_code, expected_calls):
+    script = (DEPLOY / "apply_media_stack.sh").read_text()
+    # Execute the actual option parser and backup block with a fake backup
+    # helper. No host volumes, real Docker or network access are necessary.
+    parser = script.split("BACKUP_STATE=0", 1)[1].split('[ -d "$MANAGER/.git" ]', 1)[0]
+    backup = script.split('if [ "$BACKUP_STATE" = "1" ]; then', 1)[1].split(
+        'step "Validate proposed Compose build paths', 1)[0]
+    harness = (
+        'error() { echo "$*" >&2; exit 1; }\n'
+        'step() { echo "$*"; }\n'
+        'python3() { echo "backup called"; return ' + str(helper_code) + '; }\n'
+        'STACK=/tmp/stack; MANAGER=/tmp/manager\n'
+        'BACKUP_STATE=0' + parser + 'if [ "$BACKUP_STATE" = "1" ]; then' + backup
+    )
+    result = subprocess.run(["bash", "-c", harness, "deploy", *([option] if option else [])],
+                            text=True, capture_output=True)
+    assert result.returncode == expected_code, result.stderr
+    assert ("backup called" in result.stdout) == bool(expected_calls)
+    if not option:
+        assert "Skipping optional persistent state backup" in result.stdout
+    if expected_code:
+        assert "Persistent state backup failed" in result.stderr
