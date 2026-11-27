@@ -117,7 +117,7 @@ test("deep-linked job notice names its album rather than an opaque job ID", () =
 
 test("static server help and tool versions are collapsed by default", () => {
   assert.match(template, /<details class="compact-help">\s*<summary>Supported sources/);
-  assert.match(template, /<details class="compact-help version-details">/);
+  assert.match(template, /<details class="compact-help version-details"[^>]*>/);
   assert.match(template, /<summary>Advanced options<\/summary>/);
 });
 
